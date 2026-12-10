@@ -1,0 +1,17 @@
+{
+  "name": "stagecue-stream",
+  "version": "1.0.0",
+  "private": true,
+  "description": "直播场控与答复协同流式事件解析状态机",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "build": "node ./node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "accept": "node dist/src/cli/stagecue-cli.js verify-splits fixtures/rehearsal-session.scstream --max-pending 4096"
+  },
+  "devDependencies": {
+    "@types/node": "20.17.10",
+    "typescript": "5.7.3"
+  }
+}

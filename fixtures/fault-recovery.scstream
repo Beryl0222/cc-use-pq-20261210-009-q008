@@ -1,0 +1,22 @@
+<!-- 离线合成异常与缓冲超限重同步样本 -->
+<segment id="seg-fault-01" title="异常字节流恢复演练" topic="fault_drill" phase="qa"/>
+<cue id="cue-f01" role="host" dept="front_desk" mode="public_general" turn="1" ts="20:00:01">
+正常开场提示文本，紧随其后模拟一段未闭合超大工具载荷触发缓冲保护。
+</cue>
+<tool_event name="policy_card" schema="v2" id="evt-overflow-01">{
+  "cardId": "CARD-OVERFLOW",
+  "topic": "故意构造的未闭合超长载荷，用于在紧缩 maxPendingBytes 下触发 BUFFER_LIMIT_EXCEEDED 并测试同步恢复",
+  "generalRule": "此段故意缺失闭合标签与闭合引号，持续填充字符直到超出小缓冲阈值：AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+@@CUE-SYNC@@
+<cue id="cue-f02" role="moderator" dept="front_desk" mode="public_general" turn="2" ts="20:02:30">
+同步屏障恢复后的下一轮正常播报提示与转介记录。
+<tool_event name="handoff_ticket" schema="v2" id="evt-tkt-f02">{
+  "ticketId": "TKT-FAULT-02",
+  "targetDepartment": "tax_service_desk",
+  "issueSummary": "重同步后恢复解析的正常转介记录",
+  "slaHours": 12,
+  "contactChannel": "callback_window",
+  "requiresMaterialCheck": false
+}</tool_event>
+</cue>
+<stamp cue="cue-f02" ticket="TKT-FAULT-02" reviewer="duty_auditor" verdict="approved" ts="20:03:00"/>

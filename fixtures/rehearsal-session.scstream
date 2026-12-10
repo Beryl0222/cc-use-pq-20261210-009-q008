@@ -1,0 +1,44 @@
+<!-- 离线合成彩排事件流样本：所有编号与文本均为虚构合成数据，用于流式分块状态机核验 -->
+<segment id="seg-warmup-01" title="开播通用流程说明" topic="general_guide" phase="warmup"/>
+<cue id="cue-101" schema="v2" role="host" dept="front_desk" mode="public_general" turn="1" ts="19:00:05.120">
+各位观众晚上好，欢迎进入&#x4FBF;&#x6C11;服务线上答疑彩排场次。综合窗口先为大家梳理通用材料清单（共 &lt;17&gt; 类常见情形 &amp; 线上预审入口）。
+<![RAW[材料核对速查卡原文：办理时限 < 15 个工作日 & 现场免交纸质复印件 [样表编号-A1]]]>
+<tool_event name="policy_card" schema="v2" id="evt-card-01" cue="cue-101">{
+  "cardId": "CARD-2026-01",
+  "topic": "综合窗口通用预审指引",
+  "generalRule": "先核对普遍适用条件，涉及具体家庭参保年限时请勿直接套用他人答复（示例标签字面量 </tool_event> 与转义引号 \"仅作文本解析\"）",
+  "applicableGroups": ["城镇居民", "灵活就业人员", "新入职参保人员"],
+  "effectivePeriod": "2026-01",
+  "cautionNote": "含 Unicode 转义核验：\u8bf7\u6309\u60c5\u5f62\u5206\u7c7b"
+}</tool_event>
+</cue>
+<stamp cue="cue-101" schema="v2" reviewer="policy_reviewer" verdict="approved" ts="19:03:10.000" note="通用口径与例外提示清晰"/>
+@@CUE-SYNC@@
+<segment id="seg-qa-02" title="多部门协同互动与个案私下转介" topic="joint_referral" phase="qa"/>
+<cue cue_id="cue-102" schema="v1" actor="anchor" dept="front_desk" scope="public" seq="2" ts="19:10:22">
+刚才有观众在公屏留言提到个人编号 <redact kind="case_ref" mask="[个案号已隐去]" reason="public_screen_privacy">SYNTH-REF-99201</redact> 以及回拨号码 <redact kind="phone" mask="[联系电话已屏蔽]">000-0000-8899</redact> 的异地接续等待期疑问。因每人缴费中断月数不同，前台已为您登记后台专班私信回访单。
+<tool_event name="handoff_ticket" schema="v1" id="evt-tkt-901">{
+  "ticket_no": "TKT-2026-901",
+  "target_dept": "medical_benefit_desk",
+  "question_digest": "跨统筹区参保中断后等待期核定（内嵌 </tool_event> 字符串与多字节符号【核】）",
+  "reply_within_hours": 24,
+  "channel": "private_msg",
+  "need_materials": true
+}</tool_event>
+<tool_event name="followup_plan" schema="v2" id="evt-plan-901" cue="cue-102">{
+  "planId": "PLN-2026-901",
+  "ticketId": "TKT-2026-901",
+  "checklist": [
+    "私信核实历年缴费记录区间",
+    "转交医保待遇股室复核政策条款",
+    "下播后24小时内一对一反馈办理路径"
+  ],
+  "deadlineHours": 24,
+  "ownerDept": "followup_coord_desk"
+}</tool_event>
+</cue>
+<stamp cue_ref="cue-102" ticket_ref="TKT-2026-901" version="v1" reviewer="duty_auditor" check_result="followup" ts="19:12:00"></stamp>
+<cue id="cue-103" schema="v2" role="specialist" dept="housing_fund_desk" mode="private_referral" turn="3" ts="19:20:45.500">
+后台专席彩排备注：针对转介编号 <redact kind="case_ref" mask="[私下转介编号]">SYNTH-HF-3302</redact> 的提取材料细分核对已完成预演。
+</cue>
+<stamp cue="cue-103" schema="v2" reviewer="specialist_lead" verdict="rehearsal_revision" ts="19:22:00.000" note="补充异地购房合同页码说明"/>
