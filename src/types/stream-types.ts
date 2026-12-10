@@ -11,6 +11,8 @@ export type DiagnosticSeverity = 'warning' | 'error';
 
 export type DiagnosticCode =
   | 'UTF8_INVALID_BYTE' | 'UTF8_MALFORMED_SEQUENCE' | 'UTF8_TRUNCATED_AT_EOF'
+  | 'QP_INVALID_ESCAPE' | 'QP_TRUNCATED_AT_EOF'
+  | 'PI_UNKNOWN_TARGET' | 'PI_INVALID_MODE'
   | 'LEXER_UNESCAPED_LT' | 'LEXER_UNKNOWN_ENTITY' | 'LEXER_MALFORMED_TAG'
   | 'LEXER_UNCLOSED_TAG_AT_EOF' | 'LEXER_UNCLOSED_RAW_AT_EOF'
   | 'LEXER_UNCLOSED_COMMENT_AT_EOF' | 'LEXER_UNCLOSED_TOOL_EVENT_AT_EOF'
@@ -29,7 +31,7 @@ export interface StreamDiagnostic extends ByteSpan {
   readonly code: DiagnosticCode;
   readonly severity: DiagnosticSeverity;
   readonly message: string;
-  readonly layer: 'utf8' | 'lexer' | 'json' | 'contract' | 'timeline';
+  readonly layer: 'utf8' | 'transport' | 'lexer' | 'json' | 'contract' | 'timeline';
   readonly contextCueId?: string;
 }
 
@@ -183,10 +185,30 @@ export interface StepPushResult {
 }
 
 export interface Utf8CursorSnapshot {
+  // nextByteOffset 为还原后逻辑字节流的虚拟偏移；nextPhysicalByteOffset 为原始输入流物理偏移
   readonly nextByteOffset: number;
+  readonly nextPhysicalByteOffset: number;
   readonly expectedLen: number;
   readonly pendingBytes: readonly number[];
+  readonly pendingPhysicalStarts: readonly number[];
+  readonly pendingPhysicalEnds: readonly number[];
   readonly malformedCount: number;
+}
+
+export type TransportEncodingMode = 'raw' | 'qp';
+
+export interface TransportDecoderSnapshot {
+  readonly mode: TransportEncodingMode;
+  readonly physicalOffset: number;
+  readonly logicalOffset: number;
+  readonly qpState: 'idle' | 'eq_seen' | 'eq_hex' | 'eq_cr';
+  readonly qpHexNibble: number;
+  readonly qpEscapeStart: number;
+  readonly qpHeldPhysicalStart: number;
+  readonly piProbeActive: boolean;
+  readonly piProbeBytes: readonly number[];
+  readonly piProbePhysicalStarts: readonly number[];
+  readonly piParserState: string;
 }
 
 export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
@@ -195,6 +217,7 @@ export interface ProcessorCheckpointEnvelope {
   readonly schemaVersion: 1;
   readonly resumeByteOffset: number;
   readonly config: StreamProcessorConfig;
+  readonly transportState: TransportDecoderSnapshot;
   readonly utf8State: Utf8CursorSnapshot;
   readonly lexerState: Record<string, unknown>;
   readonly jsonState: Record<string, unknown>;

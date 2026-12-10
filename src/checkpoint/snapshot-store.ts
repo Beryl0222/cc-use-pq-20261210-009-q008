@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { Utf8ByteCursor } from '../encoding/utf8-cursor';
+import { TransportDecoder } from '../encoding/transport-decoder';
 import { IncrementalJsonMachine } from '../json/incremental-json-machine';
 import { HybridTagLexer } from '../lexer/hybrid-tag-lexer';
 import { TimelineSessionEngine } from '../session/timeline-engine';
@@ -37,17 +38,21 @@ function computeEnvelopeChecksum(body: Omit<ProcessorCheckpointEnvelope, 'checks
 export class CheckpointSnapshotStore {
   public capture(
     config: StreamProcessorConfig,
+    transport: TransportDecoder,
     utf8Cursor: Utf8ByteCursor,
     lexer: HybridTagLexer,
     jsonMachine: IncrementalJsonMachine,
     timeline: TimelineSessionEngine,
   ): ProcessorCheckpointEnvelope {
+    const transportState = transport.exportSnapshot();
     const utf8State = utf8Cursor.exportSnapshot();
-    const resumeByteOffset = utf8State.nextByteOffset + utf8State.pendingBytes.length;
+    // 续解偏移严格对应未经还原的原始输入流物理字节偏移
+    const resumeByteOffset = transportState.physicalOffset;
     const unsignedBody: Omit<ProcessorCheckpointEnvelope, 'checksum'> = {
       schemaVersion: 1,
       resumeByteOffset,
       config: { ...config },
+      transportState,
       utf8State,
       lexerState: lexer.exportSnapshot(),
       jsonState: jsonMachine.exportSnapshot(),
@@ -76,7 +81,7 @@ export class CheckpointSnapshotStore {
     }
     if (
       typeof candidate.resumeByteOffset !== 'number' || !Number.isInteger(candidate.resumeByteOffset) || candidate.resumeByteOffset < 0 ||
-      !candidate.config || !candidate.utf8State || !candidate.lexerState || !candidate.jsonState || !candidate.timelineState ||
+      !candidate.config || !candidate.transportState || !candidate.utf8State || !candidate.lexerState || !candidate.jsonState || !candidate.timelineState ||
       typeof candidate.checksum !== 'string'
     ) {
       throw new CheckpointIntegrityError('INVALID_FORMAT', '快照缺少必要的跨层状态字段或校验值');
@@ -86,6 +91,7 @@ export class CheckpointSnapshotStore {
       schemaVersion: 1,
       resumeByteOffset: candidate.resumeByteOffset,
       config: candidate.config,
+      transportState: candidate.transportState,
       utf8State: candidate.utf8State,
       lexerState: candidate.lexerState,
       jsonState: candidate.jsonState,
@@ -107,11 +113,13 @@ export class CheckpointSnapshotStore {
 
   public restoreInto(
     envelope: ProcessorCheckpointEnvelope,
+    transport: TransportDecoder,
     utf8Cursor: Utf8ByteCursor,
     lexer: HybridTagLexer,
     jsonMachine: IncrementalJsonMachine,
     timeline: TimelineSessionEngine,
   ): void {
+    transport.restoreSnapshot(envelope.transportState);
     utf8Cursor.restoreSnapshot(envelope.utf8State);
     jsonMachine.restoreSnapshot(envelope.jsonState);
     lexer.restoreSnapshot(envelope.lexerState);

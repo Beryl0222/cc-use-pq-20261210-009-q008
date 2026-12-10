@@ -19,7 +19,7 @@ type LexerMode =
   | 'attr_after_name' | 'attr_before_val' | 'attr_val' | 'tag_self_close'
   | 'tag_error_drain' | 'tool_body' | 'tool_close_probe' | 'fault_resync';
 
-const SYNC_SENTINEL = '@@CUE-SYNC@@\n';
+const SYNC_SENTINEL = '@@CUE-SYNC@@';
 const TOOL_CLOSE_PREFIX = '</tool_event';
 const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
@@ -49,6 +49,7 @@ export class HybridTagLexer {
   private entityBuffer = '';
   private entityStartByte = -1;
   private syncProbeSpans: DecodedCharSpan[] = [];
+  private syncProbePendingLf = false;
   private tagStartByte = 0;
   private bangBuffer = '';
   private rawContent = '';
@@ -68,6 +69,8 @@ export class HybridTagLexer {
   private toolJsonDiagnosticEmitted = false;
   private faultStartByte = 0;
   private resyncMatchLen = 0;
+  private resyncTrailingCr = false;
+  private pendingFaultEntry: { readonly faultStartByte: number } | null = null;
 
   public constructor(config: StreamProcessorConfig, jsonMachine: IncrementalJsonMachine) {
     this.config = config;
@@ -76,6 +79,30 @@ export class HybridTagLexer {
 
   public get currentPendingBytes(): number { return this.pendingBytes; }
   public get peakPendingBytes(): number { return this.peakBytes; }
+
+  /**
+   * 当前词法位置是否处于传输处理指令屏蔽上下文。
+   * 仅顶层普通口播文本（plain_text）允许识别 <?sc-encoding?>；
+   * <![RAW[...]]>、<!--...-->、<tool_event> JSON 字符串字面量及故障重同步等位置一律屏蔽。
+   */
+  public isTransportPiShielded(): boolean {
+    // <tool_event> 载荷（含 JSON 字符串内字面量与闭合探测）、RAW 原文块、注释块、故障重同步均屏蔽；
+    // 仅顶层普通口播文本（plain_text）允许识别流内传输处理指令
+    if (this.mode === 'tool_body' || this.mode === 'tool_close_probe') return true;
+    if (this.mode === 'raw_body' || this.mode === 'comment_body' || this.mode === 'fault_resync') return true;
+    return this.mode !== 'plain_text';
+  }
+
+  /**
+   * 取出本次词法步骤是否刚进入 BUFFER_LIMIT_EXCEEDED 故障重同步。
+   * 管道据此联动重置传输层 QP/PI 挂起与 UTF-8 半字符，避免屏障后状态污染。
+   * 读取即清除该一次性信号。
+   */
+  public consumeFaultEntry(): { readonly faultStartByte: number } | null {
+    const signal = this.pendingFaultEntry;
+    this.pendingFaultEntry = null;
+    return signal;
+  }
 
   public observeExternalPending(extraUtf8PendingBytes: number): void {
     const combined = this.pendingBytes + extraUtf8PendingBytes;
@@ -94,9 +121,19 @@ export class HybridTagLexer {
     const tokens: RawLexerToken[] = [];
     const diagnostics: StreamDiagnostic[] = [];
     if (this.syncProbeSpans.length > 0) {
-      const pendingProbe = [...this.syncProbeSpans];
-      this.syncProbeSpans = [];
-      for (const item of pendingProbe) this.stepChar(item, true, tokens, diagnostics);
+      if (this.syncProbePendingLf) {
+        // EOF 前已完整匹配 @@CUE-SYNC@@ 但没有行尾：仍按显式屏障收口
+        const startByte = this.syncProbeSpans[0]!.byteStart;
+        const endByte = this.syncProbeSpans[this.syncProbeSpans.length - 1]!.byteEnd;
+        this.syncProbeSpans = [];
+        this.syncProbePendingLf = false;
+        tokens.push({ kind: 'sync_marker', discardedByteLength: 0, reason: 'explicit_barrier', startByteOffset: startByte, endByteOffset: endByte });
+      } else {
+        const pendingProbe = [...this.syncProbeSpans];
+        this.syncProbeSpans = [];
+        this.syncProbePendingLf = false;
+        for (const item of pendingProbe) this.stepChar(item, true, tokens, diagnostics);
+      }
     }
     if (this.entityActive) this.flushBrokenEntityToText(eofByteOffset, diagnostics);
 
@@ -127,7 +164,8 @@ export class HybridTagLexer {
       mode: this.mode, pendingBytes: this.pendingBytes, peakBytes: this.peakBytes,
       textBuffer: this.textBuffer, textStartByte: this.textStartByte, textEndByte: this.textEndByte,
       entityActive: this.entityActive, entityBuffer: this.entityBuffer, entityStartByte: this.entityStartByte,
-      syncProbeSpans: structuredClone(this.syncProbeSpans), tagStartByte: this.tagStartByte,
+      syncProbeSpans: structuredClone(this.syncProbeSpans), syncProbePendingLf: this.syncProbePendingLf,
+      tagStartByte: this.tagStartByte,
       bangBuffer: this.bangBuffer, rawContent: this.rawContent, rawBracketCount: this.rawBracketCount,
       commentDashCount: this.commentDashCount, currentTagName: this.currentTagName,
       currentAttributes: { ...this.currentAttributes }, currentAttrName: this.currentAttrName,
@@ -136,7 +174,8 @@ export class HybridTagLexer {
       attrEntityStartByte: this.attrEntityStartByte, toolOpenStartByte: this.toolOpenStartByte,
       toolAttributes: { ...this.toolAttributes }, toolCloseProbeSpans: structuredClone(this.toolCloseProbeSpans),
       toolJsonDiagnosticEmitted: this.toolJsonDiagnosticEmitted,
-      faultStartByte: this.faultStartByte, resyncMatchLen: this.resyncMatchLen,
+      faultStartByte: this.faultStartByte, resyncMatchLen: this.resyncMatchLen, resyncTrailingCr: this.resyncTrailingCr,
+      pendingFaultEntry: this.pendingFaultEntry ? { ...this.pendingFaultEntry } : null,
     };
   }
 
@@ -144,7 +183,9 @@ export class HybridTagLexer {
     this.mode = raw.mode as LexerMode; this.pendingBytes = Number(raw.pendingBytes ?? 0); this.peakBytes = Number(raw.peakBytes ?? 0);
     this.textBuffer = String(raw.textBuffer ?? ''); this.textStartByte = Number(raw.textStartByte ?? -1); this.textEndByte = Number(raw.textEndByte ?? -1);
     this.entityActive = Boolean(raw.entityActive); this.entityBuffer = String(raw.entityBuffer ?? ''); this.entityStartByte = Number(raw.entityStartByte ?? -1);
-    this.syncProbeSpans = structuredClone((raw.syncProbeSpans as DecodedCharSpan[]) ?? []); this.tagStartByte = Number(raw.tagStartByte ?? 0);
+    this.syncProbeSpans = structuredClone((raw.syncProbeSpans as DecodedCharSpan[]) ?? []);
+    this.syncProbePendingLf = Boolean(raw.syncProbePendingLf);
+    this.tagStartByte = Number(raw.tagStartByte ?? 0);
     this.bangBuffer = String(raw.bangBuffer ?? ''); this.rawContent = String(raw.rawContent ?? '');
     this.rawBracketCount = Number(raw.rawBracketCount ?? 0); this.commentDashCount = Number(raw.commentDashCount ?? 0);
     this.currentTagName = String(raw.currentTagName ?? ''); this.currentAttributes = { ...((raw.currentAttributes as Record<string, string>) ?? {}) };
@@ -155,6 +196,8 @@ export class HybridTagLexer {
     this.toolCloseProbeSpans = structuredClone((raw.toolCloseProbeSpans as DecodedCharSpan[]) ?? []);
     this.toolJsonDiagnosticEmitted = Boolean(raw.toolJsonDiagnosticEmitted);
     this.faultStartByte = Number(raw.faultStartByte ?? 0); this.resyncMatchLen = Number(raw.resyncMatchLen ?? 0);
+    this.resyncTrailingCr = Boolean(raw.resyncTrailingCr);
+    this.pendingFaultEntry = (raw.pendingFaultEntry as { faultStartByte: number } | null) ?? null;
   }
 
   private stepChar(span: DecodedCharSpan, bypassSyncProbe: boolean, tokens: RawLexerToken[], diagnostics: StreamDiagnostic[]): void {
@@ -183,17 +226,25 @@ export class HybridTagLexer {
   private consumePlainText(span: DecodedCharSpan, bypassSyncProbe: boolean, tokens: RawLexerToken[], diagnostics: StreamDiagnostic[]): void {
     const ch = span.text;
     if (!bypassSyncProbe && this.textBuffer.length === 0 && !this.entityActive && (this.syncProbeSpans.length > 0 || ch === '@')) {
-      if (ch === SYNC_SENTINEL[this.syncProbeSpans.length]) {
+      if (!this.syncProbePendingLf && ch === SYNC_SENTINEL[this.syncProbeSpans.length]) {
         this.syncProbeSpans.push(span);
-        if (this.syncProbeSpans.length === SYNC_SENTINEL.length) {
+        if (this.syncProbeSpans.length === SYNC_SENTINEL.length) this.syncProbePendingLf = true;
+        return;
+      }
+      if (this.syncProbePendingLf) {
+        // 已完整匹配 @@CUE-SYNC@@，仅接受 \n 或 \r\n 行尾；\r 先挂起等待 \n
+        if (ch === '\n') {
           const startByte = this.syncProbeSpans[0]!.byteStart;
           this.syncProbeSpans = [];
+          this.syncProbePendingLf = false;
           tokens.push({ kind: 'sync_marker', discardedByteLength: 0, reason: 'explicit_barrier', startByteOffset: startByte, endByteOffset: span.byteEnd });
+          return;
         }
-        return;
+        if (ch === '\r') return;
       }
       const replay = [...this.syncProbeSpans];
       this.syncProbeSpans = [];
+      this.syncProbePendingLf = false;
       for (const item of replay) this.consumePlainText(item, true, tokens, diagnostics);
     }
     if (this.entityActive) {
@@ -390,14 +441,32 @@ export class HybridTagLexer {
 
   private consumeFaultResync(span: DecodedCharSpan, tokens: RawLexerToken[]): void {
     const ch = span.text;
-    while (this.resyncMatchLen > 0 && ch !== SYNC_SENTINEL[this.resyncMatchLen]) this.resyncMatchLen = SYNC_KMP_TABLE[this.resyncMatchLen - 1]!;
-    if (ch === SYNC_SENTINEL[this.resyncMatchLen]) {
-      this.resyncMatchLen += 1;
-      if (this.resyncMatchLen === SYNC_SENTINEL.length) {
-        tokens.push({ kind: 'sync_marker', discardedByteLength: span.byteEnd - this.faultStartByte, reason: 'fault_recovery', startByteOffset: this.faultStartByte, endByteOffset: span.byteEnd });
-        this.resyncMatchLen = 0; this.mode = 'plain_text';
+    if (this.resyncMatchLen < SYNC_SENTINEL.length) {
+      while (this.resyncMatchLen > 0 && ch !== SYNC_SENTINEL[this.resyncMatchLen]) this.resyncMatchLen = SYNC_KMP_TABLE[this.resyncMatchLen - 1]!;
+      if (ch === SYNC_SENTINEL[this.resyncMatchLen]) {
+        this.resyncMatchLen += 1;
+        if (this.resyncMatchLen === SYNC_SENTINEL.length) this.resyncTrailingCr = false;
       }
+      return;
     }
+    // 核心屏障已命中：无行尾也接受，\n 或 \r\n 行尾则继续吞并入屏障区间
+    if (!this.resyncTrailingCr && ch === '\r') { this.resyncTrailingCr = true; return; }
+    if (ch === '\n' || !this.resyncTrailingCr) {
+      tokens.push({ kind: 'sync_marker', discardedByteLength: span.byteEnd - this.faultStartByte, reason: 'fault_recovery', startByteOffset: this.faultStartByte, endByteOffset: span.byteEnd });
+      this.resyncMatchLen = 0;
+      this.resyncTrailingCr = false;
+      this.mode = 'plain_text';
+      if (ch !== '\n') this.consumePlainText(span, true, tokens, []);
+      return;
+    }
+    // 挂起的 \r 后并非 \n：屏障止于 \r 之前，\r 与当前字符回退为普通文本
+    const crSpan: DecodedCharSpan = { text: '\r', codePoint: 0x0d, byteStart: span.byteStart - 1, byteEnd: span.byteStart };
+    this.resyncTrailingCr = false;
+    tokens.push({ kind: 'sync_marker', discardedByteLength: span.byteStart - this.faultStartByte, reason: 'fault_recovery', startByteOffset: this.faultStartByte, endByteOffset: span.byteStart });
+    this.resyncMatchLen = 0;
+    this.mode = 'plain_text';
+    this.consumePlainText(crSpan, true, tokens, []);
+    this.consumePlainText(span, true, tokens, []);
   }
 
   private recalculatePendingBytes(currentByteEnd: number, extraUtf8PendingBytes: number, tokens: RawLexerToken[], diagnostics: StreamDiagnostic[]): void {
@@ -429,12 +498,15 @@ export class HybridTagLexer {
   private clearAllBuffersForFault(faultStart: number): void {
     this.textBuffer = ''; this.textStartByte = -1; this.textEndByte = -1;
     this.entityActive = false; this.entityBuffer = ''; this.entityStartByte = -1;
-    this.syncProbeSpans = []; this.bangBuffer = ''; this.rawContent = '';
+    this.syncProbeSpans = []; this.syncProbePendingLf = false;
+    this.bangBuffer = ''; this.rawContent = '';
     this.rawBracketCount = 0; this.commentDashCount = 0; this.currentTagName = '';
     this.currentAttributes = {}; this.currentAttrName = ''; this.currentAttrVal = '';
     this.attrEntityActive = false; this.attrEntityBuffer = ''; this.toolAttributes = {};
     this.toolCloseProbeSpans = []; this.jsonMachine.reset(this.config.maxJsonDepth);
-    this.faultStartByte = faultStart; this.resyncMatchLen = 0; this.pendingBytes = 0;
+    this.faultStartByte = faultStart; this.resyncMatchLen = 0; this.resyncTrailingCr = false;
+    this.pendingBytes = 0;
+    this.pendingFaultEntry = { faultStartByte: faultStart };
     this.mode = 'fault_resync';
   }
 

@@ -2,6 +2,7 @@
 
 export * from './types/stream-types';
 export { Utf8ByteCursor, Utf8StepOutcome } from './encoding/utf8-cursor';
+export { TransportDecoder, TransportStepOutcome, LogicalByte } from './encoding/transport-decoder';
 export { IncrementalJsonMachine, JsonFinishResult } from './json/incremental-json-machine';
 export { HybridTagLexer, LexerStepOutcome, RawLexerToken } from './lexer/hybrid-tag-lexer';
 export { ContractNormalizer, NormalizationOutcome, NormalizedDomainToken } from './protocol/contract-normalizer';

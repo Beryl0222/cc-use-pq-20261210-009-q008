@@ -41,7 +41,8 @@ export function buildChunkSchedule(input: Uint8Array, kind: Exclude<SplitSchedul
   }
   if (kind === 'half-tag') {
     const cutPoints = new Set<number>();
-    const triggers = new Set<number>([0x3c, 0x2f, 0x3d, 0x22, 0x5d, 0x7d, 0x5c, 0x26, 0x40]);
+    // 0x3d '=' 同时覆盖场控标签属性等号与 Quoted-Printable 转义起始；0x0d '\r' 覆盖软换行折行
+    const triggers = new Set<number>([0x3c, 0x2f, 0x3d, 0x22, 0x5d, 0x7d, 0x5c, 0x26, 0x40, 0x0d]);
     for (let i = 0; i < input.length - 1; i += 1) {
       if (triggers.has(input[i]!)) {
         cutPoints.add(i + 1);
@@ -54,8 +55,10 @@ export function buildChunkSchedule(input: Uint8Array, kind: Exclude<SplitSchedul
     const cutPoints = new Set<number>();
     for (let i = 0; i < input.length - 1; i += 1) {
       const b = input[i]!;
+      // 覆盖原始多字节字节，以及 QP 十六进制转义内的 A-F/a-f 数字与 \uXXXX 中段
       if (b >= 0x80) cutPoints.add(i + 1);
       else if (b === 0x5c && i + 3 < input.length && input[i + 1] === 0x75) cutPoints.add(i + 3);
+      else if (b === 0x3d && i + 1 < input.length) cutPoints.add(i + 2);
     }
     return sliceByCutPoints(input, cutPoints);
   }
@@ -201,6 +204,19 @@ export class SplitEquivalenceVerifier {
       if (cuts.length === 0 && b >= 0x80 && b <= 0xbf) cuts.push(i);
       else if (cuts.length === 1 && b === 0x3d) cuts.push(i);
       else if (cuts.length === 2 && b === 0x3a) cuts.push(i + 1);
+    }
+    // 追加 Quoted-Printable 亚转义切点：'=' 之后、'=X' 之后、'=' 后紧跟 '\r' 的软换行半途
+    let qpCuts = 0;
+    for (let i = 0; i < input.length - 1 && qpCuts < 3; i += 1) {
+      if (input[i] === 0x3d) {
+        if (!cuts.includes(i + 1)) { cuts.push(i + 1); qpCuts += 1; }
+        if (input[i + 1] !== 0x0d && input[i + 1] !== 0x0a && i + 2 < input.length && !cuts.includes(i + 2)) {
+          cuts.push(i + 2); qpCuts += 1;
+        }
+        if (input[i + 1] === 0x0d && i + 2 < input.length && !cuts.includes(i + 2)) {
+          cuts.push(i + 2); qpCuts += 1;
+        }
+      }
     }
     if (input.length > 8) cuts.push(Math.floor(input.length / 3), Math.floor((input.length * 2) / 3));
     return cuts;

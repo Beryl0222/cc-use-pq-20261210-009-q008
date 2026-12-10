@@ -1,0 +1,20 @@
+<!-- 跨网段归档摆渡 QP 传输样本 -->
+<segment id="seg-qp-01" title="归档摆渡核验段" topic="archive" phase="qa"/>
+<cue id="cue-qp-1" role="host" dept="front_desk" mode="public_general" turn="1" ts="20:10:00">
+raw 区口播：实体 &lt;保留&gt; 与中文便民服务。
+<?sc-encoding mode="qp"?>qp=20区口播=3A=E4=BE=
+=BF=E6=B0=91=E6=9C=8D=E5=8A=A1=3C=3E=22=3D=0A坏转义=3D47=3D5A实际写=GZ恢复继续=E3=80=82
+=3C![RAW[原文内=20=3C=3Fsc-encoding=20mode=3D=22raw=22=3F=3E=20不应触发切换]]=3E
+=3C!--=E6=B3=A8=E9=87=8A=E4=B8=AD=3C=3Fsc-encoding=20mode=3D=22raw=22=3F=3E--=3E
+=3Ctool_event=20name=3D=22policy_card=22=20schema=3D=22v2=22=20id=3D=22evt-qp-card-1=22=20cue=3D=22cue-qp-1=22=3E{
+  "cardId": "CARD-QP-01",
+  "topic": "=5Cu8b=
+f7=5Cu6c11",
+  "generalRule": "=E7=A4=BA=E4=BE=8B=E5=AD=97=E4=B8=B2=3A=5C=22=3C=3Fsc-encoding=20mode=3D=5C=22raw=5C=22=3F=3E=5C=22=3B=3C/tool_event=3E",
+  "applicableGroups": ["=E5=B1=85=E6=B0=91"],
+  "effectivePeriod": "2026-12"
+}=3C/tool_event=3E
+=3Ctool_event=20name=3D=22handoff_ticket=22=20schema=3D=22v2=22=20id=3D=22evt-qp-tkt-1=22=20cue=3D=22cue-qp-1=22=3E{"ticketId":"TKT-QP-1","targetDepartment":"medicare_desk","issueSummary":"=E5=BC=82=E5=9C=B0=E5=A4=87=E6=A1=88","slaHours":24,"contactChannel":"private_inbox","requiresMaterialCheck":true}=3C/tool_event=3E
+=3Ctool_event=20name=3D=22policy_card=22=20schema=3D=22v2=22=3E{"cardId":"CARD-OVERFLOW-QP","topic":"overflow","generalRule":"YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY",=40=40CUE-SYNC=40=40=0D=0A=3Cstamp=20cue=3D=22cue-qp-1=22=20verdict=3D=22approved=22=20ts=3D=2220:15:00=22/=3E
+=3C?sc-encoding=20mode=3D=22raw=22?=3Eraw 区恢复，=E4=BE=BF 按字面量保留。
+<cue id="cue-qp-2" role="specialist" dept="housing_fund_desk" mode="private_referral" turn="2" ts="20:20:00">raw 第二轮</cue>
